@@ -357,8 +357,6 @@ class Drone(IProtocol):
                                              map_height=self.MAP_HEIGHT,
                                              distance_between_cells=self.DISTANCE_BETWEEN_CELLS)
 
-
-
     def camera_routine(self):      
         ##### New Camera Routine is needed. The previous approach was too slow for running large maps.
         ### Getting the current observation radius based on the altitude and camera angle. Assuming that the drone is always looking down.
@@ -422,9 +420,10 @@ class Drone(IProtocol):
         The swarm inputs of the base margin of drone drone_id, from the rows of swarm_battery_vector projected
         by predict_drone. Only the other drones still alive enter them.
         - mean battery, the b/a term: the mean battery at current_time of the others expected to land within
-          SWARM_WINDOW from current_time, the drones this one competes with for the next pads. A drone already
-          on the base is not counted, it has landed. With nobody in the window it is own_battery, so the term
-          gives no shift. 
+          SWARM_WINDOW from current_time, the drones this one competes with for the next pads. A drone known
+          on the base (row CHARGING, WAITING or GOING_TO_BASE, as for c) is not counted, it has landed. A
+          MAPPING row guessed on the base is counted with the battery it was guessed to land with. With nobody
+          in the window it is own_battery, so the term gives no shift.
         - drones on the base, the c term: the others expected on the base, charging or waiting, at
           arrival_time, when this drone would land if it went to the base now. A drone that leaves before it
           lands frees its pad, a drone that lands before it takes one. N + 1 - Nc is the waiting room it
@@ -454,14 +453,14 @@ class Drone(IProtocol):
             arrival_time = current_time + self.time_to_base(self.drone_position)
 
         window_end = current_time + self.SWARM_WINDOW
-        ##### Natural landing: when this drone lands if it keeps mapping, at the unshifted base margin. The energy #####
-        ##### to fly home is drained like the mapping, so it does not depend on where the drone will decide.       #####
+        ##### Natural landing: when this drone lands if it keeps mapping, at the unshifted base margin. The energy 
+        ##### to fly home is drained like the mapping, so it does not depend on where the drone will decide.       
         natural_landing = current_time + max(0.0, own_battery - self.BASE_CHARGE_MARGIN) / self.DISCHARGE_RATE
         landing_soon = []
         drones_on_base_at_arrival = 0
-        ##### For the early pull, guesses included: the drones on the base when it would land now, and the ones on #####
-        ##### the base at its natural landing that landed before it (first come, first served, a tie goes to the   #####
-        ##### lower id). Both instants are counted the same way, so the difference is not biased.                  #####
+        ##### For the early pull, guesses included: the drones on the base when it would land now, and the ones on 
+        ##### the base at its natural landing that landed before it (first come, first served, a tie goes to the   
+        ##### lower id).              
         guessed_on_base_at_arrival = 0
         ahead_at_natural_landing = 0
         for j in range(swarm_battery_vector.shape[0]):
@@ -470,7 +469,14 @@ class Drone(IProtocol):
                 continue
 
             battery_now, on_base_now, landing_time = self.predict_drone(battery, observation_time, status, current_time)
-            if not on_base_now and landing_time <= window_end:
+            ##### Like c, a/b only takes a drone out as landed when its row says it is on the base or on its way
+            ##### The base announces every landing, so a MAPPING row guessed on the base is
+            ##### mostly a drone still in the air, held near its margin: it stays in, with the battery it was
+            ##### guessed to land with. Taking it out dropped the lowest batteries of the window from the mean.
+            known = status in self.KNOWN_ON_BASE_OR_GOING
+            if on_base_now and not known and battery_now >= self.MIN_CHARGE_MARGIN:
+                landing_soon.append(battery_now)
+            elif not on_base_now and landing_time <= window_end:
                 landing_soon.append(battery_now)
 
             ##### c only counts the drones known to be on the base or on their way to it. The landing of a    
@@ -503,8 +509,6 @@ class Drone(IProtocol):
           its own, and pulling both would only move the line earlier. Its excess at natural_landing is 1;
         - a natural landing within SWARM_WINDOW of arrival_time: further away, the flight thrown away is
           worth more than any place in line, and the guessed landings get unreliable.
-        Positions are not in the belief table, so the rank comes from the predicted landings (the battery):
-        the first in line is also the one that throws away the least battery.
 
         Args:
             arrival_time (float): when the drone would land if it went to the base now.
@@ -527,8 +531,8 @@ class Drone(IProtocol):
 
     def predict_drone(self, battery: float, observation_time: float, status: float, current_time: float) -> tuple[float, bool, float]:
         """
-        Estimates the battery of another drone at current_time, whether it is on the base (charging, or
-        waiting for a pad), and when it lands next, from the last observation of it.
+        Estimates the battery of another drone at current_time, whether it is expected to be on the
+        base (charging, or waiting for a pad), and when it lands next, from the last observation of it.
 
         The drone is assumed to fly discharging at DISCHARGE_RATE, to charge at the base for charge_duration of its battery and
         to leave it with a full battery. When the charge starts depends on the status of the observation:
@@ -538,9 +542,9 @@ class Drone(IProtocol):
           its battery does not change
         - GOING_TO_BASE: it reaches the base EXPECTED_TIME_TO_BASE after the observation
         - MAPPING: it reaches the base when its battery reaches BASE_CHARGE_MARGIN, the tuned base margin
-          before the swarm and congestion shifts (MIN_CHARGE_MARGIN, the floor, before 2026-11-27: the
+          before the swarm and congestion shifts (MIN_CHARGE_MARGIN, the floor: the
           drones really return well above the floor, so the recharges were predicted several hundred s late).
-          Seen already below BASE_CHARGE_MARGIN, it is being kept out by its shifts: it reaches the base at
+          IF it is seen already below BASE_CHARGE_MARGIN, it is being kept out by its shifts: it reaches the base at
           MIN_CHARGE_MARGIN
         A drone in the air starts charging the moment it lands, the model has no waiting room for it.
         After the charge the drone is MAPPING again with a full battery, and the same cycle repeats.
@@ -565,9 +569,8 @@ class Drone(IProtocol):
                 charging_start_time = observation_time + self.EXPECTED_TIME_TO_BASE
                 battery_at_charging_start = max(0.0, battery - self.DISCHARGE_RATE * self.EXPECTED_TIME_TO_BASE)
             else:
-                ##### Above the base margin it goes home there. Already below it, its swarm or congestion terms #####
-                ##### are keeping it out, and those stop at the floor (since 2026-11-27, it was counted on the   #####
-                ##### base at once: the held drones saw each other on the base and held each other to the floor) #####
+                ##### Above the base margin it goes home there. Already below it, its swarm or congestion terms 
+                ##### are keeping it out, and those stop at the floor
                 landing_margin = self.BASE_CHARGE_MARGIN if battery > self.BASE_CHARGE_MARGIN else self.MIN_CHARGE_MARGIN
                 time_to_margin = max(0.0, (battery - landing_margin) / self.DISCHARGE_RATE)
                 charging_start_time = observation_time + time_to_margin
@@ -961,7 +964,7 @@ class Drone(IProtocol):
                             self.provider.send_mobility_command(SetVelocityMobilityCommand(0.0, 0.0, 0.0))
                             self.battery.shutdown()
 
-                            ##### It waits for a pad until the base gives it one (PAD_MESSAGE): at the  #####
+                            ##### It waits for a pad until the base gives it one (PAD_MESSAGE): at the  
                             ##### same instant when one is free, otherwise when its turn comes. 
                             self.status = DroneStatus.WAITING
                             self.committed_to_base = False

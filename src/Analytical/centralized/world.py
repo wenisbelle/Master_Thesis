@@ -33,12 +33,12 @@ computed again from the true state:
 4. A drone leaves when the time to start its slot minus its flight time to the base
    has come. It checks once per tick, so by then its slot is a little in the past: a
    free slot that is late by at most SLOT_GUARD means "leave now" (latest_slot).
-A charge lasts 100 + (1 - battery) * 300 s (charge_duration in recharge_base.py), so a
+A charge lasts 100 + (1 - battery) * 500 s (charge_duration in recharge_base.py), so a
 charge started early is shorter, but it still throws away more flight than it saves on
-the pad (1% of battery is about 30 s of flight and 3 s of charge): the latest safe slot is
+the pad (1% of battery is about 30 s of flight and 5 s of charge): the latest safe slot is
 the best one, and the slots only move earlier to keep at most `capacity` drones on the
-base at once. The plan books every charge as PLANNED_CHARGE_TIME (350 s), longer than the
-charge of a drone landing at the reserve (325 s with 0.25), so the slots stay of equal
+base at once. The plan books every charge as PLANNED_CHARGE_TIME (515 s), longer than the
+charge of a drone landing at the reserve (475 s with 0.25), so the slots stay of equal
 length and a pad frees at or before the end of its slot.
 
 The slot problem is the one of Simons (1983): jobs of equal length (the charges),
@@ -247,10 +247,10 @@ class CentralizedWorld:
 
     ##### Seconds added to every planned charge, see plan_charging #####
     SLOT_GUARD = 15.0
-    ##### Length the plan books for every charge, s. The real charge lasts 100 + (1 - battery) * 300 s:     #####
-    ##### 350 s covers a drone landing down to 0.17 of battery, below the reserve, so the slots stay of    #####
+    ##### Length the plan books for every charge, s. The real charge lasts 100 + (1 - battery) * 500 s:     #####
+    ##### 515 s covers a drone landing down to 0.17 of battery, below the reserve, so the slots stay of    #####
     ##### equal length (the problem check_centralized.py solves) and a pad frees before its slot ends.   #####
-    PLANNED_CHARGE_TIME = 350.0
+    PLANNED_CHARGE_TIME = 515.0
     APPROACH_EXTRA_TIME = 0.0
     ##### The deadlines are planned with a drain this much above DISCHARGE_RATE. DISCHARGE_RATE #####
     ##### is right on average (measured 2026-11-15, 6 runs of 3000 s: 0.999 of it), but over    #####

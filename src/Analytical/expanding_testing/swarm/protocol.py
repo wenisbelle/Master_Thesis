@@ -440,9 +440,10 @@ class Drone(IProtocol):
         The swarm inputs of the base margin of drone drone_id, from the rows of swarm_battery_vector projected
         by predict_drone. Only the other drones still alive enter them.
         - mean battery, the b/a term: the mean battery at current_time of the others expected to land within
-          SWARM_WINDOW from current_time, the drones this one competes with for the next pads. A drone already
-          on the base is not counted, it has landed. With nobody in the window it is own_battery, so the term
-          gives no shift. 
+          SWARM_WINDOW from current_time, the drones this one competes with for the next pads. A drone known
+          on a base (row CHARGING, WAITING or GOING_TO_BASE, as for c) is not counted, it has landed. A
+          MAPPING row guessed on a base is counted with the battery it was guessed to land with. With nobody
+          in the window it is own_battery, so the term gives no shift.
         - drones on the bases, the c term: the others expected on any base, charging or waiting, at
           arrival_time, when this drone would land if it went to the base now. A drone that leaves before it
           lands frees its pad, a drone that lands before it takes one. N + 1 - Nc is the waiting room it
@@ -488,7 +489,14 @@ class Drone(IProtocol):
                 continue
 
             battery_now, on_base_now, landing_time = self.predict_drone(battery, observation_time, status, current_time)
-            if not on_base_now and landing_time <= window_end:
+            ##### Like c, a/b only takes a drone out as landed when its row says it is on a base or on its way
+            ##### (since 2026-11-28). The bases announce every landing, so a MAPPING row guessed on a base is
+            ##### mostly a drone still in the air, held near its margin: it stays in, with the battery it was
+            ##### guessed to land with. Taking it out dropped the lowest batteries of the window from the mean.
+            known = status in self.KNOWN_ON_BASE_OR_GOING
+            if on_base_now and not known:
+                landing_soon.append(battery_now)
+            elif not on_base_now and landing_time <= window_end:
                 landing_soon.append(battery_now)
 
             ##### c only counts the drones known to be on the base or on their way to it. The landing of a    
