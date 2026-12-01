@@ -32,6 +32,7 @@ the two disagree, the code is right and this file is out of date.
 | `centralized/` | The same files for the centralized reference, plus `world.py` (global map, true state, charging scheduler) and `check_centralized.py`. See [Centralized](#centralized) |
 | `<system>/recharge_base.py` | The recharge base as a gradysim node (since 2026-11-24), one copy per system since 2026-11-25 (`expanding_testing` included): it owns its pads and its waiting room, gives the pads, and in swarm broadcasts who is on the ground. See `base_node.md` and [Battery, recharge and death](#battery-recharge-and-death) |
 | `naive/` | The same files for the naive baseline (no energy model, back to the base below 30%). See [Naive](#naive) |
+| `target_scenario/` | Since 2026-11-28: the four systems with the base in the middle and a threat that drives from the border to the base. Success = a drone camera sees it first. Runs the systems' own code, with an individual filled in by hand per system. See [its README](target_scenario/README.md) |
 | `<system>/ga_logs/` | GA logbooks, one per communication range. The `Parameters:` line is the tuned individual |
 | `<system>/test_logs/<range>/<drones>/` | Single test runs, written by `all_tests_distance.py` |
 | `<system>/multiple_runs/<range>/<drones>/` | Many runs of one scenario, written by `multiple_runs.py` |
