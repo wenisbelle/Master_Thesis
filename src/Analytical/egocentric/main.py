@@ -45,7 +45,7 @@ CHARGING_BASE_CAPACITY = 2  # Nc, the pads of the base. None: int(number_of_dron
 DISTANCE_BETWEEN_CELLS = 20  # cell spacing, m. Same as the protocol's, needed to put the base on a cell
 KERNEL_N_SIGMA = 3  # kernel truncation radius, in sigmas. Above ~3 the cut-off weight is negligible
 INITIAL_UNCERTAINTY = 1.0  # uncertainty of every cell at t=0, the first sweep of the map weighs less in the cost
-MIN_CHARGE_MARGIN = 0.20  # fraction of battery for going near the base of recharging
+MIN_CHARGE_MARGIN = 0.15  # fraction of battery for going near the base of recharging. 0.15 since 2026-12-02 (was 0.20), the same as swarm/main.py
 
 ##### Cost weights, every term is integrated over time.
 ##### UNCERTAINTY_WEIGHT was 0.01 on the 50x50 map at 10 m/s. On 100x100 at 15 m/s the accumulated #####
@@ -55,7 +55,8 @@ UNCERTAINTY_WEIGHT = 0.00072          # cost per unit of global uncertainty per 
 DEAD_DRONE_PENALTY = 1000.0           # cost per dead drone per simulated second
 CHARGING_CONGESTION_PENALTY = 30.0    # K of congestion_penalty_rate, cost per simulated second
 CHARGING_CONGESTION_STEEPNESS = 5.0   # beta of congestion_penalty_rate, how fast the cost grows with the share of the swarm above Nc
-COST_TERMS = ("uncertainty", "dead", "charging")  # the terms summed into the cost, see simulation_cost_terms
+#COST_TERMS = ("uncertainty", "dead", "charging")  # the terms summed into the cost, see simulation_cost_terms
+COST_TERMS = ("uncertainty", "dead")  # since 2026-12-02, the same as swarm/main.py. charging is still computed and logged in test mode
 
 ##### How often the global map is assembled and sampled, in simulated seconds. 
 GLOBAL_MAP_SAMPLE_INTERVAL = 1.0
@@ -64,10 +65,10 @@ GLOBAL_MAP_SAMPLE_INTERVAL = 1.0
 ##### These bounds are PLACEHOLDERS chosen to be dimensionally sane, they have not
 ##### been calibrated against the scenario yet.
 GENE_BOUNDS = [
-    ("base_variance",            0.25,  100.0),   # sigma_0^2 of Eq. (11), in cells^2
-    ("alpha_variance_modifier",  0.0,   100.0),   # alpha of Eq. (11)
-    ("energy_gamma",             0.10,  100.0),   # gamma of Eqs. (14)/(15)
-    ("charging_base_multiplier", 0.0,  100.0),   # K of Eq. (15), kappa = K * mean(I/tau). Bounds not recalibrated for it yet
+    ("base_variance",            0.25,  200.0),   # sigma_0^2 of Eq. (11), in cells^2
+    ("alpha_variance_modifier",  0.0,   10.0),   # alpha of Eq. (11)
+    ("energy_gamma",             10.0,  200.0),   # gamma of Eqs. (14)/(15)
+    ("charging_base_multiplier", 0.10,  10.0),   # K of Eq. (15), kappa = K * mean(I/tau). Bounds not recalibrated for it yet
     ("distance_between_drone_norm", 10.0, 1000.0),
     ("charge_margin", MIN_CHARGE_MARGIN, 0.5),  
 ]
@@ -79,7 +80,8 @@ CROSSOVER_PROBABILITY = 0.8
 MUTATION_PROBABILITY = 0.30
 ELITE_SIZE = 1  # best individuals copied unchanged into the next generation
 RUNS_PER_EVALUATION = 5  # the simulation is stochastic, each individual is the average of this many runs, each one with its own base
-TRAINING_DRONE_COUNTS = (3, 5, 7, 10)  # swarm sizes each individual is evaluated on, the cost is the sum over them
+#TRAINING_DRONE_COUNTS = (3, 5, 7, 10)  # swarm sizes each individual is evaluated on, the cost is the sum over them
+TRAINING_DRONE_COUNTS = (6, 12)  # since 2026-12-02, the same as swarm/main.py
 BASE_POSITION_SIGMA = 333.0  # std deviation of the base around the map centre, m. 3 sigma reaches the map border
 GA_LOGBOOK_FILE = "ga_logbook.txt"
 
@@ -446,8 +448,8 @@ def evaluate_simulation_cost(results_aggregator, global_map: GlobalMapMonitor,
     dead_penalty = terms["dead"]
     charging_penalty = terms["charging"]
 
-    ##### Cost for optimization #####
-    total_cost = sum(terms.values())
+    ##### Cost for optimization: only the COST_TERMS, the other terms are just logged #####
+    total_cost = sum(terms[term] for term in COST_TERMS)
 
     if mode == "test":
         logging.info(f"Global accomulated uncertainty: {global_map.accomulated_uncertainty}, cost: {terms['uncertainty']}")

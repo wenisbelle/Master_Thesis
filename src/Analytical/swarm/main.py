@@ -88,7 +88,7 @@ MUTATION_PROBABILITY = 0.30
 ELITE_SIZE = 1  # best individuals copied unchanged into the next generation
 RUNS_PER_EVALUATION = 5  # the simulation is stochastic, each individual is the average of this many runs, each one with its own base
 #TRAINING_DRONE_COUNTS = (3, 6, 9, 12)  # swarm sizes each individual is evaluated on, the cost is the sum over them
-TRAINING_DRONE_COUNTS = (6, 9)
+TRAINING_DRONE_COUNTS = (6, 12)
 BASE_POSITION_SIGMA = 333.0  # std deviation of the base around the map centre, m. 3 sigma reaches the map border
 GA_LOGBOOK_FILE = "ga_logbook.txt"
 
