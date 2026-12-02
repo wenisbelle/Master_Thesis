@@ -1,0 +1,19 @@
+{
+  "system": "egocentric",
+  "drones": 8,
+  "transmission_range": 200.0,
+  "duration": 50000,
+  "sample_interval": 1.0,
+  "seed": 0,
+  "individual": [
+    97.74243883060554,
+    99.92086718075254,
+    59.93826193406157,
+    53.37887396502195,
+    10.674634028958016,
+    0.22118085593572967
+  ],
+  "map_size": 100,
+  "bases": 1,
+  "charging_capacity": null
+}
