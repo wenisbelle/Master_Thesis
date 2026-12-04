@@ -4,8 +4,8 @@ with perfect, central information and a central charging scheduler.
 
 What changes from swarm, and nothing else (see README.md):
 - No radio between the drones. No heartbeat, gossip, goto, dead or charging message is
-  ever sent. The only messages are the ones of a landed drone with the base node (since
-  2026-11-24, recharge_base.py): it asks for a pad, gets it, and frees it at take-off.
+  ever sent. The only messages are the ones of a landed drone with the base node:
+    it asks for a pad, gets it, and frees it at take-off.
 - One global map (world.py), shared by every drone, instead of a map per drone
   merged in encounters.
 - The true battery, position and status of every drone, read from the world, instead

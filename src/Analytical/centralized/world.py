@@ -26,7 +26,7 @@ computed again from the true state:
    base, it arrives with RESERVE of battery left (MIN_CHARGE_MARGIN of the swarm),
    discharging at PLANNING_DRAIN_FACTOR times DISCHARGE_RATE.
 3. Taking the drones from the latest deadline to the earliest, each one gets the
-   latest charging slot (PLANNED_CHARGE_TIME + SLOT_GUARD long) that starts at or before
+   latest charging slot (planned_charge_time + SLOT_GUARD long) that starts at or before
    its deadline with fewer than the capacity drones charging at the same time. A drone
    that finds none is repaired (place_slots). When there is still none the deadline
    wins: a drone is never sent late to avoid congestion.
@@ -37,9 +37,9 @@ A charge lasts 100 + (1 - battery) * 500 s (charge_duration in recharge_base.py)
 charge started early is shorter, but it still throws away more flight than it saves on
 the pad (1% of battery is about 30 s of flight and 5 s of charge): the latest safe slot is
 the best one, and the slots only move earlier to keep at most `capacity` drones on the
-base at once. The plan books every charge as PLANNED_CHARGE_TIME (515 s), longer than the
-charge of a drone landing at the reserve (475 s with 0.25), so the slots stay of equal
-length and a pad frees at or before the end of its slot.
+base at once. The plan books every charge as the longest one, an empty battery
+(planned_charge_time = RECHARGE_FIXED_TIME + RECHARGE_TIME_PER_BATTERY, 600 s), so the
+slots stay of equal length and a pad always frees at or before the end of its slot.
 
 The slot problem is the one of Simons (1983): jobs of equal length (the charges),
 identical machines (the capacity), release times (the earliest arrivals) and
@@ -247,10 +247,6 @@ class CentralizedWorld:
 
     ##### Seconds added to every planned charge, see plan_charging #####
     SLOT_GUARD = 15.0
-    ##### Length the plan books for every charge, s. The real charge lasts 100 + (1 - battery) * 500 s:     #####
-    ##### 515 s covers a drone landing down to 0.17 of battery, below the reserve, so the slots stay of    #####
-    ##### equal length (the problem check_centralized.py solves) and a pad frees before its slot ends.   #####
-    PLANNED_CHARGE_TIME = 515.0
     APPROACH_EXTRA_TIME = 0.0
     ##### The deadlines are planned with a drain this much above DISCHARGE_RATE. DISCHARGE_RATE #####
     ##### is right on average (measured 2026-11-15, 6 runs of 3000 s: 0.999 of it), but over    #####
@@ -289,6 +285,10 @@ class CentralizedWorld:
             self.capacity = drone.Nc_CHARGING_BASE
             self.discharge_rate = drone.DISCHARGE_RATE
             self.reserve = drone.MIN_CHARGE_MARGIN
+            ##### Length the plan books for every charge: the longest one, an empty battery. The   #####
+            ##### slots stay of equal length (the problem check_centralized.py solves) and a pad #####
+            ##### always frees before its slot ends, whatever the battery the drone lands with.   #####
+            self.planned_charge_time = drone.RECHARGE_FIXED_TIME + drone.RECHARGE_TIME_PER_BATTERY
             self.speed = drone.speed_command
             self.braking_time = drone.speed_command / (2 * drone.BASE_APPROACH_DECELERATION)
             self.status_values = {status.name: status for status in type(drone.status)}
@@ -364,7 +364,7 @@ class CentralizedWorld:
         mapping_drones = [(i, drone.battery.battery_status, self.flight_time_to_base(drone))
                           for i, drone in sorted(self.drones.items()) if drone.status == mapping]
         return plan_charging(now, mapping_drones, self.booked_starts(now), self.capacity,
-                             self.PLANNED_CHARGE_TIME, self.SLOT_GUARD,
+                             self.planned_charge_time, self.SLOT_GUARD,
                              self.PLANNING_DRAIN_FACTOR * self.discharge_rate, self.reserve)
 
     def time_to_leave(self, drone_id: int, now: float) -> bool:

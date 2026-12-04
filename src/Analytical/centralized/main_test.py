@@ -358,6 +358,11 @@ def report(results: dict, recorder: SimulationRecorder,
           f"(integrated every {global_map.sample_interval:g} s, {len(global_map.times)} samples)")
     print(f"Mean per-drone accumulated uncertainty: "
           f"{np.mean([r['accomulated_uncertainty'] for r in results.values()]):.1f}")
+    ##### What the cost uses, see simulation_cost_terms in main.py #####
+    print(f"Mean global uncertainty: {global_map.mean_uncertainty:.1f}, lower bound U* for "
+          f"{global_map.number_of_drones} drones: {global_map.uncertainty_lower_bound:.1f}, "
+          f"eta: {global_map.eta:.4f}")
+    print(f"Dead share of the fleet time: {global_map.dead_fleet_share:.6f}")
     print(f"Cost (the value the GA minimizes): {cost:.4f}")
     print()
 
@@ -369,7 +374,8 @@ def report(results: dict, recorder: SimulationRecorder,
     charging = np.array(global_map.charging_drones)
     arrivals = [event["battery"] for events in recorder.returns.values()
                 for event in events if event["event"] == "arrival"]
-    print(f"Nc: {nc}, slot guard: {global_map.world.SLOT_GUARD:g} s, reserve: {main.MIN_CHARGE_MARGIN}")
+    print(f"Nc: {nc}, planned charge: {global_map.world.planned_charge_time:g} s, "
+          f"slot guard: {global_map.world.SLOT_GUARD:g} s, reserve: {main.MIN_CHARGE_MARGIN}")
     if departures:
         early = np.array([d["latest_arrival"] - d["slot_start"] for d in departures])
         battery = np.array([d["battery"] for d in departures])

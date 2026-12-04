@@ -66,7 +66,19 @@ KERNEL_N_SIGMA = 3  # kernel truncation radius, in sigmas. Above ~3 the cut-off 
 INITIAL_UNCERTAINTY = 1.0  # uncertainty of every cell at t=0, the first sweep of the map weighs less in the cost
 MIN_CHARGE_MARGIN = 0.25  # fraction of battery for going near the base of recharging. The reserve of the scheduler. 0.25 since 2026-11-24 (was 0.20), the same as the egocentric and swarm hand-tuned charge_margin
 
-##### Cost weights, every term is integrated over time.
+##### Camera of the drones, the same as the protocol's (GlobalMapMonitor checks it on its first sample). 
+##### Only used for the lower bound of the uncertainty, see uncertainty_lower_bound                      
+DRONE_ALTITUDE = 50.0
+CAMERA_ANGLE = np.pi / 6
+
+##### Cost: eta + dead, both dimensionless and comparable across swarm sizes, see simulation_cost_terms. 
+##### With 2000, at 6 drones a dead drone-second costs as much as ~150 s of the whole uncertainty term,    
+##### as in the raw cost. At 12 drones it is half of that, a drone is half as big a share of the fleet.  
+DEAD_FLEET_PENALTY = 2000.0
+COST_TERMS = ("eta", "dead")  # the terms summed into the cost, see simulation_cost_terms. charging is still computed and logged in test mode
+
+##### Weights of the raw cost (integrals of the map uncertainty and of the dead drones), not used in the  
+##### cost any more.      
 ##### UNCERTAINTY_WEIGHT was 0.01 on the 50x50 map at 10 m/s. On 100x100 at 15 m/s the accumulated #####
 ##### uncertainty of BEST_INDIVIDUAL is 13.9x larger (GA aggregate, 3 seeds x sizes 3/5/7/10), so the  #####
 ##### weight is divided by it: the uncertainty term keeps its old size next to the penalties.         #####
@@ -74,7 +86,7 @@ UNCERTAINTY_WEIGHT = 0.00072          # cost per unit of global uncertainty per 
 DEAD_DRONE_PENALTY = 1000.0           # cost per dead drone per simulated second
 CHARGING_CONGESTION_PENALTY = 30.0    # K of congestion_penalty_rate, cost per simulated second
 CHARGING_CONGESTION_STEEPNESS = 5.0   # beta of congestion_penalty_rate, how fast the cost grows with the share of the swarm above Nc
-COST_TERMS = ("uncertainty", "dead", "charging")  # the terms summed into the cost, see simulation_cost_terms
+#COST_TERMS = ("uncertainty", "dead", "charging")
 
 ##### How often the global map is assembled and sampled, in simulated seconds. 
 GLOBAL_MAP_SAMPLE_INTERVAL = 1.0
@@ -91,13 +103,16 @@ GENE_BOUNDS = [
 ]
 
 ##### GA parameters (mode "train") #####
-POPULATION_SIZE = 50
-NUMBER_OF_GENERATIONS = 20
+POPULATION_SIZE = 30  # fewer genes than swarm and egocentric, so a smaller GA
+NUMBER_OF_GENERATIONS = 10
 CROSSOVER_PROBABILITY = 0.8
 MUTATION_PROBABILITY = 0.30
 ELITE_SIZE = 1  # best individuals copied unchanged into the next generation
-RUNS_PER_EVALUATION = 5  # the simulation is stochastic, each individual is the average of this many runs, each one with its own base
-TRAINING_DRONE_COUNTS = (3, 5, 7, 10)  # swarm sizes each individual is evaluated on, the cost is the sum over them
+RUNS_PER_EVALUATION = 3  # base locations each individual is evaluated on for every swarm size, drawn again every generation
+#TRAINING_DRONE_COUNTS = (3, 5, 7, 10)
+#TRAINING_DRONE_COUNTS = (6, 12)
+TRAINING_DRONE_COUNTS = tuple(range(5, 13))  # swarm sizes the GA draws from, 5 to 12
+DRONE_COUNTS_PER_GENERATION = 3  # different sizes drawn from TRAINING_DRONE_COUNTS every generation, the cost is the mean over them
 BASE_POSITION_SIGMA = 333.0  # std deviation of the base around the map centre, m. 3 sigma reaches the map border
 GA_LOGBOOK_FILE = "ga_logbook.txt"
 
@@ -209,6 +224,22 @@ def charging_base_capacity(number_of_drones: int) -> int:
     return int(number_of_drones/3)
 
 
+def uncertainty_lower_bound(number_of_drones: int) -> float:
+    """
+    U*(N) = r * M * A / (2 * N * w * v): the lowest time average of the global
+    uncertainty any policy with number_of_drones drones can reach.
+    r = UNCERTAINTY_RATE / VANISHING_UPDATE_TIME per second, M cells, A the map
+    area in m^2, v = DRONE_SPEED and w = 2 * DRONE_ALTITUDE * tan(CAMERA_ANGLE)
+    the strip the camera sees. About 23100 / N in the current scenario. Why, in
+    simulation_cost_terms.
+    """
+    rate = UNCERTAINTY_RATE / VANISHING_UPDATE_TIME
+    strip_width = 2.0 * DRONE_ALTITUDE * np.tan(CAMERA_ANGLE)
+    area = (MAP_WIDTH * DISTANCE_BETWEEN_CELLS) * (MAP_HEIGHT * DISTANCE_BETWEEN_CELLS)
+    cells = MAP_WIDTH * MAP_HEIGHT
+    return rate * cells * area / (2.0 * number_of_drones * strip_width * DRONE_SPEED)
+
+
 class GlobalMapMonitor:
     """
     Assembles and samples the global map of the swarm while the simulation runs.
@@ -222,8 +253,9 @@ class GlobalMapMonitor:
     running.
 
     accomulated_uncertainty is the integral of the global uncertainty over time,
-    in uncertainty*second. That is the real cost of the simulation, the value the
-    GA minimizes.
+    in uncertainty*second. eta, its time average over
+    uncertainty_lower_bound(number_of_drones), is the uncertainty term of the
+    cost, see simulation_cost_terms.
 
     The status of the swarm is sampled at the same instants, for the penalties:
     accomulated_dead_time is the integral of the number of DEAD drones, in
@@ -251,6 +283,7 @@ class GlobalMapMonitor:
         self.uncertainty = []
         self.unvisited = []
         self.accomulated_uncertainty = 0.0
+        self.uncertainty_lower_bound = uncertainty_lower_bound(number_of_drones)
         self.map = None
         self.visited = None
 
@@ -269,6 +302,16 @@ class GlobalMapMonitor:
             ##### initialized, which happens on its first step
             self._protocols = [self.sim.get_node(i).protocol_encapsulator.protocol
                                for i in range(self.number_of_drones)]
+            ##### uncertainty_lower_bound uses the camera constants of this module, they #####
+            ##### have to be the ones the drones fly with                                #####
+            protocol = self._protocols[0]
+            if not (np.isclose(protocol.DRONE_ALTITUDE, DRONE_ALTITUDE)
+                    and np.isclose(protocol.CAMERA_ANGLE, CAMERA_ANGLE)
+                    and protocol.DISTANCE_BETWEEN_CELLS == DISTANCE_BETWEEN_CELLS):
+                raise ValueError(
+                    f"camera of the protocol (altitude {protocol.DRONE_ALTITUDE}, angle {protocol.CAMERA_ANGLE}, "
+                    f"cells {protocol.DISTANCE_BETWEEN_CELLS} m) differs from main.py (altitude {DRONE_ALTITUDE}, "
+                    f"angle {CAMERA_ANGLE}, cells {DISTANCE_BETWEEN_CELLS} m)")
 
         self.map = np.min([p.map[:, :, 0] for p in self._protocols], axis=0)
         self.visited = np.any([p.is_cell_visited > 0 for p in self._protocols], axis=0)
@@ -303,6 +346,27 @@ class GlobalMapMonitor:
     @property
     def unvisited_cells(self) -> int:
         return self.unvisited[-1] if self.unvisited else 0
+
+    @property
+    def sampled_time(self) -> float:
+        """T of the averages: every sample adds sample_interval to the integrals."""
+        return len(self.times) * self.sample_interval
+
+    @property
+    def mean_uncertainty(self) -> float:
+        return self.accomulated_uncertainty / self.sampled_time if self.times else float("nan")
+
+    @property
+    def eta(self) -> float:
+        """Mean global uncertainty over its lower bound U*(N), see simulation_cost_terms."""
+        return self.mean_uncertainty / self.uncertainty_lower_bound
+
+    @property
+    def dead_fleet_share(self) -> float:
+        """Share of the fleet time spent DEAD, int(dead) dt / (N T), between 0 and 1."""
+        if not self.times:
+            return float("nan")
+        return self.accomulated_dead_time / (self.number_of_drones * self.sampled_time)
 
 
 def run_stepped_simulation(simulation, sample_interval: float, observers=()) -> None:
@@ -482,10 +546,43 @@ def simulation_cost_terms(global_map: GlobalMapMonitor) -> dict:
     The weighted terms of the cost of one simulation, keyed by COST_TERMS. Their
     sum is the value minimized, they are kept apart so the GA can log which one
     drives it.
+
+    eta = mean(U) / U*(N), the uncertainty term:
+
+      U      the global uncertainty, summed over the map. A cell starts at
+             INITIAL_UNCERTAINTY and grows by r per second until a drone sees it,
+             then restarts from 0: after its first visit it is r times the time
+             since the last one. The average starts at t = 0, so the first sweep
+             and the first charging wave count.
+      U*(N)  r*M*A / (2*N*w*v), the lowest mean any policy with N drones can
+             reach (uncertainty_lower_bound). N drones see at most N*w*v m^2 per
+             second, so a cell is seen at best once every Tv = A / (N*w*v) s. In
+             between, its uncertainty rises from 0 to r*Tv, a sawtooth of mean
+             r*Tv/2. Uneven intervals only raise the mean:
+             sum(Ti^2) / (2*sum(Ti)) >= mean(Ti) / 2. Battery, base, turns,
+             overlap and INITIAL_UNCERTAINTY are left out, so eta >= 1 over a
+             long run.
+
+    The raw uncertainty falls as 1/N, like U*. Summed over the swarm sizes of the GA,
+    it made small swarms weigh more (6 drones twice as much as 12). eta
+    measures each size against what that size could do: a policy x% worse costs
+    x% more at any N, and a bad policy does not look good just because it has
+    many drones.
+
+    dead = DEAD_FLEET_PENALTY * int(dead) dt / (N*T), the share of the fleet
+    time spent DEAD, comparable across sizes as well.
+
+    charging, the congestion penalty, is only logged, it is not in COST_TERMS:
+    with the Nc pads of the base it stays 0.
     """
+    #return dict(
+    #    uncertainty=UNCERTAINTY_WEIGHT * global_map.accomulated_uncertainty,
+    #    dead=DEAD_DRONE_PENALTY * global_map.accomulated_dead_time,
+    #    charging=global_map.accomulated_charging_penalty,
+    #)
     return dict(
-        uncertainty=UNCERTAINTY_WEIGHT * global_map.accomulated_uncertainty,
-        dead=DEAD_DRONE_PENALTY * global_map.accomulated_dead_time,
+        eta=global_map.eta,
+        dead=DEAD_FLEET_PENALTY * global_map.dead_fleet_share,
         charging=global_map.accomulated_charging_penalty,
     )
 
@@ -511,15 +608,18 @@ def evaluate_simulation_cost(results_aggregator, global_map: GlobalMapMonitor,
     dead_penalty = terms["dead"]
     charging_penalty = terms["charging"]
 
-    ##### Cost for optimization #####
-    total_cost = sum(terms.values())
+    ##### Cost for optimization: only the COST_TERMS, the other terms are just logged #####
+    total_cost = sum(terms[term] for term in COST_TERMS)
 
     if mode == "test":
-        logging.info(f"Global accomulated uncertainty: {global_map.accomulated_uncertainty}, cost: {terms['uncertainty']}")
+        logging.info(f"Global accomulated uncertainty: {global_map.accomulated_uncertainty}, "
+                     f"mean: {global_map.mean_uncertainty}, lower bound U*: {global_map.uncertainty_lower_bound}, "
+                     f"eta: {terms['eta']}")
         logging.info(f"Global final uncertainty: {global_map.final_uncertainty}")
         logging.info(f"Global unvisited cells: {global_map.unvisited_cells}")
         logging.info(f"Medium accomulated uncertainty per drone: {medium_uncertainty}")
-        logging.info(f"Dead drone time: {global_map.accomulated_dead_time} drone*s, penalty: {dead_penalty}")
+        logging.info(f"Dead drone time: {global_map.accomulated_dead_time} drone*s "
+                     f"({global_map.dead_fleet_share:.6f} of the fleet time), penalty: {dead_penalty}")
         logging.info(f"Charging above Nc: {global_map.accomulated_charging_excess} drone*s, penalty: {charging_penalty}")
         logging.info(f"Cost: {total_cost}")
 
@@ -527,7 +627,7 @@ def evaluate_simulation_cost(results_aggregator, global_map: GlobalMapMonitor,
 
 
 ########### GA part ##########
-def objective_function(individual, seeds, base_positions):
+def objective_function(individual, seeds, base_positions, drone_counts):
     """
     Returns (fitness, cost_terms): the fitness tuple and the COST_TERMS that add
     up to it, aggregated the same way. evaluate_generation stores the terms on
@@ -540,7 +640,10 @@ def objective_function(individual, seeds, base_positions):
     ##### noisy cost: the same individual can go from 52k to 93k. The individual   #####
     ##### is evaluated by the average of RUNS_PER_EVALUATION runs instead.          #####
     ##### The parameters must work for any swarm size, not only one, so this is     #####
-    ##### repeated for every TRAINING_DRONE_COUNTS and the averages are summed.     #####
+    ##### repeated for every size in drone_counts, the DRONE_COUNTS_PER_GENERATION   #####
+    ##### sizes of TRAINING_DRONE_COUNTS drawn for the generation, and the averages  #####
+    ##### are averaged. Both terms are normalized per swarm size                    #####
+    ##### (simulation_cost_terms), so every size weighs the same.                   #####
     ##### Run r uses seeds[r] and base_positions[r], the same for every individual #####
     ##### of a generation (common random numbers), so cost differences come from   #####
     ##### the parameters, not from the wind, start positions or base each          #####
@@ -549,7 +652,7 @@ def objective_function(individual, seeds, base_positions):
     run_costs = {}
     average_costs = {}
     average_terms = {}
-    for number_of_drones in TRAINING_DRONE_COUNTS:
+    for number_of_drones in drone_counts:
         costs = []
         terms = []
         for r in range(RUNS_PER_EVALUATION):
@@ -563,16 +666,16 @@ def objective_function(individual, seeds, base_positions):
         average_costs[number_of_drones] = float(np.mean(costs))
         average_terms[number_of_drones] = {term: float(np.mean([t[term] for t in terms]))
                                            for term in COST_TERMS}
-    total_cost = sum(average_costs.values())
+    total_cost = float(np.mean([average_costs[n] for n in drone_counts]))
     ##### Same aggregation as total_cost, term by term, so the terms add up to it #####
-    cost_terms = {term: sum(average_terms[n][term] for n in TRAINING_DRONE_COUNTS)
+    cost_terms = {term: float(np.mean([average_terms[n][term] for n in drone_counts]))
                   for term in COST_TERMS}
 
     ##### Single print, the evaluations run in parallel and the lines would interleave #####
     print(f"Individual: {individual}\n"
           + "".join(f"{n} drones, cost of each run: {run_costs[n]}, average: {average_costs[n]} "
                     f"({format_cost_terms(average_terms[n])})\n"
-                    for n in TRAINING_DRONE_COUNTS)
+                    for n in drone_counts)
           + f"Variable to be minimized: {total_cost} ({format_cost_terms(cost_terms)})")
     print(f"Total number of simulations: {how_many_simulations}")
 
@@ -618,9 +721,8 @@ def run_training():
                      indpb=1.0 / len(GENE_BOUNDS))
 
     ##### The Gaussian mutation can push a gene out of its GENE_BOUNDS range. Such an #####
-    ##### individual would cost 1e6 in objective_function, which is less than a drone #####
-    ##### dead for 100 s, so it would be preferred to a valid one. Clamping it back    #####
-    ##### keeps every individual valid.                                                #####
+    ##### individual would cost 1e6 in objective_function and be thrown away, the     #####
+    ##### mutation wasted. Clamping it back keeps every individual valid.             #####
     def clamp_to_bounds(mutate):
         def wrapper(*args, **kwargs):
             offspring = mutate(*args, **kwargs)
@@ -659,8 +761,10 @@ def run_training():
         ##### lucky score from an earlier generation does not stick.                 #####
         seeds = [random.randrange(2**31) for _ in range(RUNS_PER_EVALUATION)]
         base_positions = [sample_base_position(seed) for seed in seeds]
-        print(f"Generation {gen} seeds: {seeds}, base positions: {base_positions}")
-        evaluations = toolbox.map(partial(toolbox.evaluate, seeds=seeds, base_positions=base_positions),
+        drone_counts = sorted(random.sample(TRAINING_DRONE_COUNTS, DRONE_COUNTS_PER_GENERATION))
+        print(f"Generation {gen} drone counts: {drone_counts}, seeds: {seeds}, base positions: {base_positions}")
+        evaluations = toolbox.map(partial(toolbox.evaluate, seeds=seeds, base_positions=base_positions,
+                                          drone_counts=drone_counts),
                                   population)
         for ind, (fit, cost_terms) in zip(population, evaluations):
             ind.fitness.values = fit

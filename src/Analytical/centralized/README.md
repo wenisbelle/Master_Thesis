@@ -89,8 +89,9 @@ per mobility tick (1 s):
    The flight time to the base cancels out of this formula.
 3. **Slots.** The drones are taken from the latest deadline to the earliest. Each gets
    the latest charging slot that starts no later than its deadline, during which fewer
-   than `max(1, Nc)` other charges are on the base. A slot is `PLANNED_CHARGE_TIME` (515 s) + `SLOT_GUARD` (15 s)
-   long. The real charge is shorter for a drone landing above 0.17, so a pad frees at or
+   than `max(1, Nc)` other charges are on the base. A slot is `planned_charge_time` + `SLOT_GUARD` (15 s)
+   long. `planned_charge_time` is the longest charge, an empty battery: `RECHARGE_FIXED_TIME` +
+   `RECHARGE_TIME_PER_BATTERY` = 600 s. Every real charge is at most that, so a pad frees at or
    before the end of its slot. This is backward earliest-deadline-first.
 4. **Repair.** A drone with a narrow window (near its deadline and far from the base) can
    find every slot it can reach taken by a drone placed earlier that had room to go
@@ -331,7 +332,7 @@ instance of it:
 
 | Simons | This scheduler |
 |---|---|
-| A job, all of equal length | One charge as planned: `PLANNED_CHARGE_TIME` + `SLOT_GUARD` = 530 s (the real charge, `100 + (1 − battery) · 500` s, is at most that for a drone landing above 0.17) |
+| A job, all of equal length | One charge as planned: `planned_charge_time` + `SLOT_GUARD` = 615 s (the real charge, `100 + (1 − battery) · 500` s, is at most 600 s) |
 | The identical machines | The `max(1, Nc)` places on the base |
 | Release time | The earliest arrival: `now` + the flight time to the base |
 | Deadline | The latest safe arrival, `now + (battery − 0.20) / (1.15 · DISCHARGE_RATE)`. This bounds the start of the charge, so Simons' deadline (on the end of the job) is this plus 315 s |

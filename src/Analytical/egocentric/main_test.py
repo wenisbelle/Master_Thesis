@@ -366,6 +366,11 @@ def report(results: dict, recorder: SimulationRecorder,
           f"(integrated every {global_map.sample_interval:g} s, {len(global_map.times)} samples)")
     print(f"Mean per-drone accumulated uncertainty: "
           f"{np.mean([r['accomulated_uncertainty'] for r in results.values()]):.1f}")
+    ##### What the cost uses, see simulation_cost_terms in main.py #####
+    print(f"Mean global uncertainty: {global_map.mean_uncertainty:.1f}, lower bound U* for "
+          f"{global_map.number_of_drones} drones: {global_map.uncertainty_lower_bound:.1f}, "
+          f"eta: {global_map.eta:.4f}")
+    print(f"Dead share of the fleet time: {global_map.dead_fleet_share:.6f}")
     print(f"Cost (the value the GA minimizes): {cost:.4f}")
     print()
 

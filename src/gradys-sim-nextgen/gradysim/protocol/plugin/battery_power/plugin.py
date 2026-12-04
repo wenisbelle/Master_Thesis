@@ -168,6 +168,16 @@ class BatteryPowerPlugin:
         """
         self._battery_model.charge_battery_to_full()
 
+    def consume_energy(self, energy: float) -> None:
+        """Takes energy (J) used by a load other than the motors, such as a radio, from the battery.
+
+        It goes through the battery like external_power_load: the battery gives energy /
+        battery_efficiency for it. The charge does not go below 0.
+        """
+        model = self._battery_model
+        model.battery_current_energy = max(0.0, model.battery_current_energy - energy / model.BATTERY_EFFICIENCY)
+        model.update_battery_status()
+
     @property
     def is_active(self) -> bool:
         """Whether the battery loop is currently consuming energy."""

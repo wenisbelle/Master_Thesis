@@ -25,6 +25,8 @@ DEFAULT_GA_LOGS = os.path.join(ANALYTICAL_DIR, "swarm", "ga_logs")
 SERIES = {
     "min":             {"label": "Total (minimum)", "color": "#000000", "ls": "-",  "marker": "o"},
     "min_uncertainty": {"label": "Uncertainty",     "color": "#0072B2", "ls": "--", "marker": "s"},
+    ##### Swarm logbooks with the eta cost: eta replaces the uncertainty term, same style #####
+    "min_eta":         {"label": "Eta (uncertainty)", "color": "#0072B2", "ls": "--", "marker": "s"},
     "min_dead":        {"label": "Dead drones",     "color": "#D55E00", "ls": "-.", "marker": "^"},
     "min_charging":    {"label": "Charging",        "color": "#009E73", "ls": ":",  "marker": "D"},
 }

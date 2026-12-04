@@ -348,6 +348,9 @@ def run_statistics(record: dict, grid: np.ndarray) -> dict:
     ##### The runs of expanding_testing have no cost, see has_cost #####
     if "cost" in record:
         statistics["cost"] = record["cost"]
+    ##### Swarm runs: the eta of the cost #####
+    if "eta" in record.get("cost_terms", {}):
+        statistics["eta"] = float(record["cost_terms"]["eta"])
     ##### Runs written before RevisitMonitor, and the MARL ones, do not have it #####
     if "revisit" in record:
         statistics["mean_revisit"] = mean_revisit(record)
@@ -391,7 +394,7 @@ def summary(config: dict, runs: list) -> str:
         lines.append(f"{record['run']:>4} {record['seed']:>6} {stats['mean_uncertainty']:>10.1f} "
                      f"{stats['above_nc']:>8.1f}% {stats['max_charging']:>13} {stats['dead']:>5} "
                      + (f"{stats['waiting']:>10.0f} " if with_waiting else "")
-                     + (f"{stats['cost']:>10.1f}  " if with_cost else " ")
+                     + (f"{stats['cost']:>10.6g}  " if with_cost else " ")
                      + " ".join(format_position(position) for position in record["base_positions"]))
 
     ##### Over the runs, a single run has no spread #####
@@ -409,8 +412,10 @@ def summary(config: dict, runs: list) -> str:
         lines.append("  time in the waiting room of the base: {:.0f} +- {:.0f} drone*s".format(*spread("waiting")))
     if all("mean_revisit" in stats for stats in statistics):
         lines.append("  time between two visits of a cell: {:.1f} +- {:.1f} s".format(*spread("mean_revisit")))
+    if statistics and all("eta" in stats for stats in statistics):
+        lines.append("  eta (mean uncertainty / its lower bound): {:.4f} +- {:.4f}".format(*spread("eta")))
     if with_cost:
-        lines.append("  cost: {:.1f} +- {:.1f}".format(*spread("cost")))
+        lines.append("  cost: {:.6g} +- {:.3g}".format(*spread("cost")))
     return "\n".join(lines)
 
 
@@ -437,7 +442,7 @@ def run_jobs(jobs: list, workers: int, logs_directory: str, config: dict) -> int
                 os.fsync(f.fileno())
             os.replace(path + ".tmp", path)
             stats = run_statistics(record, grid)
-            cost = f"cost {stats['cost']:.1f}, " if has_cost(config["system"]) else ""
+            cost = f"cost {stats['cost']:.6g}, " if has_cost(config["system"]) else ""
             print(f"[{done}/{len(jobs)}] run {record['run']} (seed {record['seed']}, base(s) "
                   + " ".join(format_position(p) for p in record["base_positions"])
                   + f"): mean global uncertainty {stats['mean_uncertainty']:.1f}, "
