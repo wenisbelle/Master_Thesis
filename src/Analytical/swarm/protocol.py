@@ -326,7 +326,7 @@ class Drone(IProtocol):
         ##### A DEAD drone still powers its electronics, it keeps telling the others it is DEAD with this period #####
         self.DEAD_NOTIFICATION_INTERVAL = 5.0
         ##### Charge fraction below which the drone is considered lost #####
-        self.DEAD_BATTERY_THRESHOLD = 0.10
+        self.DEAD_BATTERY_THRESHOLD = 0.08
         self.battery_status = self.battery.battery_status
         # Battery of the specific drone, the time of the last observation and its status (DroneStatus value)
         # Every drone starts at t=0 with the same full battery (SHARED_BATTERY_CONFIG), so that is the initial knowledge.
