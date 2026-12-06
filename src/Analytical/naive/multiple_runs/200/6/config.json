@@ -1,0 +1,16 @@
+{
+  "system": "naive",
+  "drones": 6,
+  "transmission_range": 200.0,
+  "duration": 50000,
+  "sample_interval": 1.0,
+  "seed": 0,
+  "individual": [
+    98.56217897913793,
+    99.60304881972526,
+    251.46267407561137
+  ],
+  "map_size": 100,
+  "bases": 1,
+  "charging_capacity": null
+}

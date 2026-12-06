@@ -37,9 +37,14 @@ A charge lasts 100 + (1 - battery) * 500 s (charge_duration in recharge_base.py)
 charge started early is shorter, but it still throws away more flight than it saves on
 the pad (1% of battery is about 30 s of flight and 5 s of charge): the latest safe slot is
 the best one, and the slots only move earlier to keep at most `capacity` drones on the
-base at once. The plan books every charge as the longest one, an empty battery
-(planned_charge_time = RECHARGE_FIXED_TIME + RECHARGE_TIME_PER_BATTERY, 600 s), so the
-slots stay of equal length and a pad always frees at or before the end of its slot.
+base at once. The plan books every charge as the longest one a drone that keeps the reserve
+can have, a landing at RESERVE (planned_charge_time = RECHARGE_FIXED_TIME + (1 - RESERVE) *
+RECHARGE_TIME_PER_BATTERY, 475 s), so the slots stay of equal length and a pad frees at or
+before the end of its slot. Booking the empty battery instead (600 s) overstates the length
+of every charge by 125 s or more: from about 9 drones every plan was infeasible, and the
+drones were sent home early, at half their battery or more. A drone that lands below the
+reserve (a drain above PLANNING_DRAIN_FACTOR) charges longer than its slot: SLOT_GUARD covers
+3% of battery, and past that the base's waiting room holds the next drone until a pad frees.
 
 The slot problem is the one of Simons (1983): jobs of equal length (the charges),
 identical machines (the capacity), release times (the earliest arrivals) and
@@ -285,10 +290,11 @@ class CentralizedWorld:
             self.capacity = drone.Nc_CHARGING_BASE
             self.discharge_rate = drone.DISCHARGE_RATE
             self.reserve = drone.MIN_CHARGE_MARGIN
-            ##### Length the plan books for every charge: the longest one, an empty battery. The   #####
-            ##### slots stay of equal length (the problem check_centralized.py solves) and a pad #####
-            ##### always frees before its slot ends, whatever the battery the drone lands with.   #####
-            self.planned_charge_time = drone.RECHARGE_FIXED_TIME + drone.RECHARGE_TIME_PER_BATTERY
+            ##### Length the plan books for every charge: the longest one of a drone that lands with #####
+            ##### the reserve. The slots stay of equal length (the problem check_centralized.py     #####
+            ##### solves) and a pad frees before its slot ends whenever the drone keeps the reserve. #####
+            self.planned_charge_time = (drone.RECHARGE_FIXED_TIME
+                                        + (1.0 - self.reserve) * drone.RECHARGE_TIME_PER_BATTERY)
             self.speed = drone.speed_command
             self.braking_time = drone.speed_command / (2 * drone.BASE_APPROACH_DECELERATION)
             self.status_values = {status.name: status for status in type(drone.status)}

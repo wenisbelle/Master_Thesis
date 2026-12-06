@@ -311,9 +311,10 @@ description, the checks and the references are in
   the base at once. It works backwards from the latest deadline, with a repair for drones
   whose window is narrow. A drone leaves when its slot minus its flight time has come.
   The reserve is the fixed 0.25 (`MIN_CHARGE_MARGIN`, 0.20 before 2026-11-24). A
-  recharge lasts `100 + (1 − battery) · 300` s, so an early return saves 3 s of charge per 1% of
+  recharge lasts `100 + (1 − battery) · 500` s, so an early return saves 5 s of charge per 1% of
   battery but throws away about 30 s of flight: returning late is still the right goal. The plan
-  books every charge as `PLANNED_CHARGE_TIME` = 350 s (world.py).
+  books every charge as the one of a landing at the reserve, `100 + (1 − 0.25) · 500` = 475 s
+  (`planned_charge_time`, world.py).
   The pads are hard here too: a drone sent to a full base (no free slot before its
   deadline) waits landed, and the scheduler books the drones of the waiting room at the
   moment a pad frees for them (the base's `waiting_room_starts`). The world reads the pads

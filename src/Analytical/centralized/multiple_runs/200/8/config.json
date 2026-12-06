@@ -1,0 +1,17 @@
+{
+  "system": "centralized",
+  "drones": 8,
+  "transmission_range": 200.0,
+  "duration": 50000,
+  "sample_interval": 1.0,
+  "seed": 0,
+  "individual": [
+    1.6263242754978324,
+    0.2551424602831874,
+    52.875013739475506,
+    657.443414878531
+  ],
+  "map_size": 100,
+  "bases": 1,
+  "charging_capacity": null
+}

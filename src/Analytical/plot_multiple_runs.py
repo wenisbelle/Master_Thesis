@@ -67,6 +67,15 @@ some systems next to the hand-tuned ones, labelled "<system> (hand-tuned)" and
         --range 200 --drones 12
     python3 Analytical/plot_multiple_runs.py --system swarm egocentric naive --hand-tuned --tuned swarm \
         --range 200 --drones 12 --reference "swarm (hand-tuned)"
+
+--observation_window START END cuts every time series to [START, END) s before anything is
+computed: the curves, the mean of each run, the waiting and the drones mapping only see that
+interval (unlike --steady-state, which only cuts some panels). START has to be 0 or later
+and END at most the duration of the runs (of the shortest, with several systems). The time
+between two visits is summed over the whole run by multiple_runs.RevisitMonitor, which keeps
+no time per revisit, so the two revisit figures stay on the whole run:
+
+    python3 Analytical/plot_multiple_runs.py --system swarm naive --observation_window 0 10000
 """
 
 import os
@@ -91,7 +100,7 @@ SYSTEM_STYLES = {
     "egocentric":                   {"color": "#D55E00", "ls": "--", "marker": "s"},
     "centralized":                  {"color": "#000000", "ls": (0, (1, 1)), "marker": "X"},
     "naive":                        {"color": "#CC79A7", "ls": (0, (5, 2, 1, 2)), "marker": "h"},
-    "expanding_testing/swarm":      {"color": "#009E73", "ls": "-.", "marker": "^"},
+    "naive_variable":               {"color": "#009E73", "ls": "-.", "marker": "^"},
     "expanding_testing/egocentric": {"color": "#CC79A7", "ls": ":",  "marker": "D"},
     ##### Only when this script draws expanding_testing/naive itself, e.g. next to naive. #####
     ##### plot_multiple_runs_bases.py draws it with the style of naive.                   #####
@@ -225,7 +234,37 @@ def load_system(system, directory):
         "runs": runs,
         "series": [aligned(record, grid) for record in runs],
         "statistics": [run_statistics(record, grid) for record in runs],
+        ##### Interval of the run the series cover, see observe #####
+        "window": (0.0, float(config["duration"])),
     }
+
+
+def observe(loaded, start, end):
+    """
+    Cuts the grid, the series and the statistics of every system of loaded to [start, end) s,
+    in place, so every figure in time only sees that interval. The revisits are summed over
+    the whole run (multiple_runs.RevisitMonitor) and stay as they are.
+    """
+    for system, data in loaded.items():
+        keep = (data["grid"] >= start) & (data["grid"] < end)
+        if not keep.any():
+            raise SystemExit(f"--observation_window {start:g} {end:g} holds no sample of {system}, "
+                             f"sampled every {data['config']['sample_interval']:g} s")
+        data["grid"] = data["grid"][keep]
+        data["series"] = [{name: values[keep] for name, values in series.items()} for series in data["series"]]
+        data["statistics"] = [run_statistics(record, data["grid"]) for record in data["runs"]]
+        data["window"] = (float(start), float(end))
+
+
+def time_span(loaded):
+    """First and last instant of the figures in time: the observation window, (0, duration) without one."""
+    return (min(data["window"][0] for data in loaded.values()),
+            max(data["window"][1] for data in loaded.values()))
+
+
+def observed(loaded):
+    """True when the series were cut to an observation window shorter than the runs."""
+    return any(data["window"] != (0.0, float(data["config"]["duration"])) for data in loaded.values())
 
 
 def load_systems(systems, logs_directory, transmission_range, number_of_drones, hand_tuned=False):
@@ -276,13 +315,21 @@ def resolve_reference(loaded, reference):
     return matches[0] if len(matches) == 1 else None
 
 
-def scenario(loaded):
+def scenario(loaded, whole_run=False):
+    """The runs in a line. whole_run: the figure is not cut to the observation window (the revisits)."""
     configs = [data["config"] for data in loaded.values()]
 
     def values(key):
         return "/".join(f"{value:g}" for value in sorted({config[key] for config in configs}))
 
-    return (f"{values('drones')} drones, {values('transmission_range')} m, {values('duration')} s, "
+    if not observed(loaded):
+        window = ""
+    elif whole_run:
+        window = ", whole run (not cut to the observation window)"
+    else:
+        start, end = time_span(loaded)
+        window = f", observed from {start:g} to {end:g} s"
+    return (f"{values('drones')} drones, {values('transmission_range')} m, {values('duration')} s{window}, "
             f"bases drawn again on every run")
 
 
@@ -302,7 +349,7 @@ def plot_uncertainty(loaded):
     ax.set_ylabel("global uncertainty\n(sum over cells)")
     ax.set_title("Global uncertainty (min over drones): mean over the runs, band of ±1 standard deviation",
                  loc="left", fontsize=9)
-    ax.set_xlim(0, max(data["config"]["duration"] for data in loaded.values()))
+    ax.set_xlim(*time_span(loaded))
     ax.set_ylim(bottom=0)
     ax.grid(True, **GRID)
     ax.legend(loc="lower right", fontsize=8, frameon=False, handlelength=3.5)
@@ -360,6 +407,7 @@ def plot_uncertainty_difference(loaded, reference, window, steady_state):
         return None
     reference_data = loaded[reference]
     dt = reference_data["config"]["sample_interval"]
+    start = time_span(loaded)[0]
 
     fig = plt.figure(figsize=(12, 4.6), constrained_layout=True)
     layout = fig.add_gridspec(1, 2, width_ratios=(2.2, 1))
@@ -420,12 +468,12 @@ def plot_uncertainty_difference(loaded, reference, window, steady_state):
     ax_time.text(0.995, 0.0, f"{reference} (reference) ", transform=ax_time.get_yaxis_transform(),
                  ha="right", va="top", fontsize=7, color="0.35", zorder=5,
                  bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0})
-    if steady_state > 0:
-        ax_time.axvspan(0, steady_state, color=OVER_CAPACITY_COLOR, lw=0, zorder=0)
-        ax_time.text(steady_state / 2, 0.02, "left out\nof (b)", transform=ax_time.get_xaxis_transform(),
+    if steady_state > start:
+        ax_time.axvspan(start, steady_state, color=OVER_CAPACITY_COLOR, lw=0, zorder=0)
+        ax_time.text((start + steady_state) / 2, 0.02, "left out\nof (b)", transform=ax_time.get_xaxis_transform(),
                      ha="center", va="bottom", fontsize=7, color="0.35")
     ax_time.grid(True, axis="x", **GRID)
-    ax_time.set_xlim(0, reference_data["grid"][-1] + dt)
+    ax_time.set_xlim(reference_data["grid"][0], reference_data["grid"][-1] + dt)
     ax_time.set_xlabel("time (s)")
     ax_time.set_ylabel(f"global uncertainty relative\nto {reference} (%)")
     ax_time.set_title(f"(a) In time, {window:g} s moving average: mean over the runs, {CONFIDENCE}% bootstrap interval.\n"
@@ -436,7 +484,7 @@ def plot_uncertainty_difference(loaded, reference, window, steady_state):
     ax_runs.set_xticks(range(len(others)))
     ax_runs.set_xticklabels([system.replace("/", "/\n") for system in others], fontsize=8)
     ax_runs.set_ylabel(f"mean uncertainty of the run\nrelative to {reference} (%)")
-    ax_runs.set_title("(b) Each run" + (f", from {steady_state:g} s" if steady_state > 0 else "")
+    ax_runs.set_title("(b) Each run" + (f", from {steady_state:g} s" if steady_state > start else "")
                       + ("\npaired Wilcoxon " + ", ".join(tested) if tested else ""), loc="left", fontsize=9)
     ax_runs.legend(handles=[Line2D([], [], marker="o", ls="none", color="0.45", alpha=0.6, ms=4, label="one run"),
                             Line2D([], [], marker="o", ls="none", color="black", ms=4,
@@ -503,7 +551,7 @@ def plot_waiting_in_time(ax, loaded, window):
 
     ax.set_title(title, loc="left", fontsize=9)
     ax.set_xlabel("time (s)")
-    ax.set_xlim(0, max(data["config"]["duration"] for data in loaded.values()))
+    ax.set_xlim(*time_span(loaded))
     if not drawn:
         ax.text(0.5, 0.5, "no waiting room in these runs\n(written before 2026-11-24, or MARL)",
                 transform=ax.transAxes, ha="center", va="center", fontsize=8, color="0.35")
@@ -651,6 +699,7 @@ def plot_mapping(loaded, window, steady_state):
     drones = max(data["config"]["drones"] for data in loaded.values())
     counts = np.arange(drones)
     jitter = np.random.default_rng(JITTER_SEED)
+    start = time_span(loaded)[0]
     variability = {}
     for index, (system, data) in enumerate(loaded.items()):
         style = style_of(loaded, system)
@@ -689,7 +738,7 @@ def plot_mapping(loaded, window, steady_state):
         ax_runs.errorbar(index + 0.36, spread_mean, yerr=[[spread_mean - spread_low], [spread_high - spread_mean]],
                          fmt="o", color="black", ms=4, capsize=3, lw=1.0, zorder=4)
 
-        since = f" from {steady_state:g} s" if steady_state > 0 else ""
+        since = f" from {steady_state:g} s" if steady_state > start else ""
         nc = min(pads(data))
         print(f"{system}: {whole:.3f} drones mapping on average{since}, {CONFIDENCE}% interval "
               f"[{whole_low:.3f}, {whole_high:.3f}] over {len(mapping)} runs; std in time {spread_mean:.3f} "
@@ -707,11 +756,11 @@ def plot_mapping(loaded, window, steady_state):
                      fontsize=7, color="0.35", transform=ax_time.get_yaxis_transform(), zorder=5,
                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0})
         break
-    if steady_state > 0:
-        ax_time.axvspan(0, steady_state, color=OVER_CAPACITY_COLOR, lw=0, zorder=0)
-        ax_time.text(steady_state / 2, 0.02, "left out\nof (b), (c)", transform=ax_time.get_xaxis_transform(),
-                     ha="center", va="bottom", fontsize=7, color="0.35")
-    ax_time.set_xlim(0, max(data["config"]["duration"] for data in loaded.values()))
+    if steady_state > start:
+        ax_time.axvspan(start, steady_state, color=OVER_CAPACITY_COLOR, lw=0, zorder=0)
+        ax_time.text((start + steady_state) / 2, 0.02, "left out\nof (b), (c)",
+                     transform=ax_time.get_xaxis_transform(), ha="center", va="bottom", fontsize=7, color="0.35")
+    ax_time.set_xlim(*time_span(loaded))
     ax_time.set_ylim(top=drones + 0.2)
     ax_time.set_xlabel("time (s)")
     ax_time.set_ylabel("drones mapping")
@@ -732,14 +781,14 @@ def plot_mapping(loaded, window, steady_state):
     ax_short.set_xlabel("at most k drones mapping")
     ax_short.set_ylabel("time with at most k mapping\n(% of the run, log scale)")
     ax_short.set_title("(b) Shortfall: how often the service drops to k or fewer"
-                       + (f", from {steady_state:g} s" if steady_state > 0 else ""), loc="left", fontsize=9)
+                       + (f", from {steady_state:g} s" if steady_state > start else ""), loc="left", fontsize=9)
     ax_short.grid(True, axis="y", which="major", **GRID)
     ax_short.set_axisbelow(True)
     ax_short.legend(loc="lower right", fontsize=8, frameon=False, handlelength=3.5)
 
     ##### (c) #####
     title = "(c) How constant: std in time of\nthe drones mapping, each run" + (
-        f", from {steady_state:g} s" if steady_state > 0 else "")
+        f", from {steady_state:g} s" if steady_state > start else "")
     test = paired_test({system: (loaded[system]["config"]["seed"], per_run) for system, per_run in variability.items()})
     if test is not None:
         p_value, pairs = test
@@ -844,7 +893,7 @@ def plot_revisit(loaded, distance_bin):
     ax.set_ylim(bottom=0)
     ax.grid(True, **GRID)
     ax.legend(loc="upper left", fontsize=8, frameon=False, handlelength=3.5)
-    fig.suptitle(f"Time between two visits of a cell by distance to the base, {scenario(loaded)}")
+    fig.suptitle(f"Time between two visits of a cell by distance to the base, {scenario(loaded, whole_run=True)}")
     return fig
 
 
@@ -1014,7 +1063,7 @@ def plot_revisit_difference(loaded, reference, distance_bin):
                             Line2D([], [], marker="o", ls="none", color="black", ms=4,
                                    label=f"mean, {CONFIDENCE}% interval")],
                    loc="best", fontsize=7, frameon=False, handletextpad=0.3)
-    fig.suptitle(f"Time between two visits of a cell relative to {reference}, {scenario(loaded)}")
+    fig.suptitle(f"Time between two visits of a cell relative to {reference}, {scenario(loaded, whole_run=True)}")
     return fig
 
 
@@ -1057,6 +1106,13 @@ if __name__ == "__main__":
                         help="the per-run panel of the difference figure, and panels (b) and (c) of the drones "
                              "mapping, only take the time from this time on, in s, to leave the first sweep of "
                              "the map out (default: %(default)s)")
+    parser.add_argument("--observation_window", "--observation-window", type=float, nargs=2,
+                        metavar=("START", "END"),
+                        help="only analyse the logs from START to END, in s, e.g. 0 10000: every figure in time "
+                             "and every mean over a run is cut to that interval. START has to be 0 or later, END "
+                             "at most the duration of the runs. The time between two visits is summed over the "
+                             "whole run when recorded, the revisit figures stay on the whole run "
+                             "(default: the whole run)")
     parser.add_argument("--save",
                         help="also save the figures, as <name>_uncertainty<ext>, <name>_uncertainty_difference<ext>, "
                              "<name>_charging<ext>, <name>_mapping<ext>, <name>_revisit<ext> and "
@@ -1066,6 +1122,12 @@ if __name__ == "__main__":
         parser.error("--distance-bin has to be positive")
     if args.uncertainty_window <= 0:
         parser.error("--uncertainty-window has to be positive")
+    if args.observation_window:
+        start, end = args.observation_window
+        if start < 0:
+            parser.error(f"--observation_window starts at {start:g} s, it cannot start before 0")
+        if end <= start:
+            parser.error(f"--observation_window ends at {end:g} s, it has to end after it starts ({start:g} s)")
 
     if args.tuned and not args.hand_tuned:
         parser.error("--tuned draws GA-tuned runs next to the hand-tuned ones, add --hand-tuned "
@@ -1084,13 +1146,25 @@ if __name__ == "__main__":
         parser.error(f"--reference {args.reference} has no runs here, or names two of them, it has to be one of "
                      + ", ".join(f'"{name}"' for name in loaded))
     reference = reference or next(iter(loaded))
-    if args.steady_state >= min(data["config"]["duration"] for data in loaded.values()):
-        parser.error("--steady-state has to be shorter than the runs")
+    duration = min(data["config"]["duration"] for data in loaded.values())
+    start, end = args.observation_window or (0.0, duration)
+    if end > duration:
+        several = len({data["config"]["duration"] for data in loaded.values()}) > 1
+        parser.error(f"--observation_window ends at {end:g} s, after the end of the runs, "
+                     f"which last {duration:g} s" + (" (the shortest of them)" if several else ""))
+    if args.observation_window:
+        observe(loaded, start, end)
+        print(f"observation window: from {start:g} to {end:g} s (the revisit figures stay on the whole run)")
+    if args.steady_state >= end:
+        parser.error("--steady-state has to be shorter than the runs"
+                     + (" and before the end of --observation_window" if args.observation_window else ""))
+    ##### Before the window, --steady-state cuts nothing more #####
+    steady_state = max(args.steady_state, start)
     figures = {"uncertainty": plot_uncertainty(loaded),
                "uncertainty_difference": plot_uncertainty_difference(loaded, reference, args.uncertainty_window,
-                                                                     args.steady_state),
+                                                                     steady_state),
                "charging": plot_charging(loaded, args.window),
-               "mapping": plot_mapping(loaded, args.window, args.steady_state),
+               "mapping": plot_mapping(loaded, args.window, steady_state),
                "revisit": plot_revisit(loaded, args.distance_bin),
                "revisit_difference": plot_revisit_difference(loaded, reference, args.distance_bin)}
     figures = {name: fig for name, fig in figures.items() if fig is not None}
