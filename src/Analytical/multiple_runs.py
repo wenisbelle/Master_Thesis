@@ -66,7 +66,7 @@ import numpy as np
 ##### The individuals tuned for each range, found the same way as the tests do #####
 from all_tests_distance import tuned_ranges, tuned_individuals, hand_tuned_individual, RANGES_OF
 
-SYSTEMS = ("swarm", "egocentric", "centralized", "naive",
+SYSTEMS = ("swarm", "egocentric", "centralized", "naive", "naive_variable",
            "expanding_testing/swarm", "expanding_testing/egocentric", "expanding_testing/naive")
 ##### The MARL systems write the same run files with src/MARL/<system>/multiple_runs.py. They are #####
 ##### only read here, by plot_multiple_runs.py, so they can be plotted next to the analytical ones. #####
