@@ -102,8 +102,15 @@ per mobility tick (1 s):
    earlier. First a swap is tried: the drone takes that slot and the other drone is
    placed again. If that fails, the drone is moved to the front of the order and the pass
    is made again.
-5. **No free slot.** The drone gets the start before its deadline that adds the fewest
-   seconds above capacity. A drone is never sent late to avoid congestion.
+5. **No free slot.** The drone keeps its deadline: it arrives at its latest safe arrival
+   and waits in the base's waiting room, battery frozen, until a pad frees. A drone is
+   never sent late to avoid congestion, and since 2026-12-06 never early either. Before,
+   it got the start before its deadline that added the fewest seconds above capacity,
+   most often "leave now": on a saturated base (12 drones or more at `Nc` = 2, both pads
+   busy 97% of the time) drones were sent home with most of their battery (12 drones, seed
+   0: 8 drones left in the first 300 s, at 88 to 100%, every plan infeasible), and the
+   short charges wasted the pads on the fixed 100 s. Runs before 2026-12-06 are not
+   comparable.
 6. **Departure.** The drone leaves when `slot − flight time` has come. Because it only
    checks once per tick, it is always a little late for its slot. A free slot missed by at
    most `SLOT_GUARD` means "leave now".
@@ -215,8 +222,8 @@ The report of `main_test.py` adds two things:
   - The 8 misses were all drones with a narrow window. This is why the repair exists.
 - **Greedy with the repair:** found a schedule in 389 of the 390, always as late as the
   optimum. The one miss needs two drones moved at once (one 240 s earlier), which neither
-  the swap nor the reordering does. In that case the fallback keeps the extra time on the
-  base as short as possible.
+  the swap nor the reordering does. In that case the drone left without a free slot keeps
+  its deadline and waits on the base (the fallback, since 2026-12-06).
 - With the default 150 cases (seed 0), it found a schedule in 123 of 123 feasible cases,
   all optimal.
 

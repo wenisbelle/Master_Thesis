@@ -315,8 +315,9 @@ description, the checks and the references are in
   battery but throws away about 30 s of flight: returning late is still the right goal. The plan
   books every charge as the one of a landing at the reserve, `100 + (1 − 0.25) · 500` = 475 s
   (`planned_charge_time`, world.py).
-  The pads are hard here too: a drone sent to a full base (no free slot before its
-  deadline) waits landed, and the scheduler books the drones of the waiting room at the
+  The pads are hard here too: a drone with no free slot before its deadline keeps its
+  deadline (since 2026-12-06; before, it was sent at the start with the least time over
+  capacity, often at once with 80 to 100% of battery) and waits landed, and the scheduler books the drones of the waiting room at the
   moment a pad frees for them (the base's `waiting_room_starts`). The world reads the pads
   from the base node's own bookkeeping, as the oracle it is.
 - **4 genes.** The coverage genes are kept. The base attraction `κ`, the genes `a`, `b`,

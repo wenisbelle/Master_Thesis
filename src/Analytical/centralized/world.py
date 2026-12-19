@@ -28,8 +28,12 @@ computed again from the true state:
 3. Taking the drones from the latest deadline to the earliest, each one gets the
    latest charging slot (planned_charge_time + SLOT_GUARD long) that starts at or before
    its deadline with fewer than the capacity drones charging at the same time. A drone
-   that finds none is repaired (place_slots). When there is still none the deadline
-   wins: a drone is never sent late to avoid congestion.
+   that finds none is repaired (place_slots). When there is still none it keeps its
+   deadline: it arrives at its latest safe arrival and waits in the base's waiting room
+   until a pad frees. Until 2026-12-06 it got the start with the least time over capacity
+   instead, most often "leave now": on a saturated base (12 drones or more at Nc = 2)
+   drones were sent home with 80 to 100% of battery, for short charges that wasted the
+   pads on the fixed part of the charge.
 4. A drone leaves when the time to start its slot minus its flight time to the base
    has come. It checks once per tick, so by then its slot is a little in the past: a
    free slot that is late by at most SLOT_GUARD means "leave now" (latest_slot).
@@ -88,22 +92,10 @@ def most_on_base(starts, start: float, length: float) -> int:
                + [on_base(starts, other, length) for other in starts if start < other < end])
 
 
-def congestion(starts, start: float, length: float, capacity: int) -> float:
-    """
-    How many seconds of [start, start + length) the base is already full, meaning
-    `capacity` or more of the charges in `starts` are on it. `starts` and `length` mean
-    the same as in on_base.
-    """
-    end = start + length
-    points = sorted({start, end} | {t for other in starts for t in (other, other + length) if start < t < end})
-    return sum(b - a for a, b in zip(points, points[1:]) if on_base(starts, a, length) >= capacity)
-
-
 def latest_slot(starts, earliest: float, latest: float, length: float, capacity: int,
                 tolerance: float) -> tuple:
     """
     When a drone should start charging. Returns (start, free).
-    start: the time, in simulated seconds, when the drone should begin charging.
     start: the time, in simulated seconds, when the drone should begin charging.
 
     earliest: arrival if it leaves now. latest: its deadline.
@@ -112,8 +104,9 @@ def latest_slot(starts, earliest: float, latest: float, length: float, capacity:
     The drone gets the latest free slot in [earliest, latest]. A free slot up to
     `tolerance` before `earliest` also counts, as "leave now".
 
-    If there is none, free is False and the drone gets the start with the least time
-    over capacity (latest on ties). If latest <= earliest it simply leaves now.
+    If there is none, free is False and the drone keeps its deadline, latest: it flies
+    as long as it safely can and waits for a pad on the ground, where its battery does
+    not drain. If latest <= earliest it simply leaves now.
     """
     if latest <= earliest:
         return earliest, most_on_base(starts, earliest, length) < capacity
@@ -128,11 +121,8 @@ def latest_slot(starts, earliest: float, latest: float, length: float, capacity:
         if best >= earliest - tolerance:
             return earliest, True
 
-    ##### No free slot the drone can reach. The congestion is piecewise linear in the start, #####
-    ##### with its corners where an end of the new charge meets an end of another one.       #####
-    candidates = {earliest, latest} | {t for other in starts for t in (other - length, other, other + length)
-                                       if earliest < t < latest}
-    return max(candidates, key=lambda start: (-congestion(starts, start, length, capacity), start)), False
+    ##### No free slot the drone can reach: it keeps its deadline and waits for a pad on the ground #####
+    return latest, False
 
 
 def plan_charging(now: float, mapping_drones, booked_starts, capacity: int, planned_charge_time: float,
